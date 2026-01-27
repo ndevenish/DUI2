@@ -104,6 +104,26 @@ os.chdir(nodes_dir)  # Changes process-wide state
 ```
 **Problem:** Breaks multi-threading. Use absolute paths instead.
 
+### 5. Qt Threading Violations (SEGV Risk)
+
+**Files:** `client/img_view.py`, `client/img_view_threads_n_menus.py`, `client/outputs.py`
+
+Worker threads emit signals connected to slots that directly update QGraphicsScene and QWidgets **without `Qt.QueuedConnection`**. This violates Qt's threading model and causes segmentation faults.
+
+**Example violation chain:**
+```python
+# Worker thread emits signal
+load_thread.image_loaded.connect(self.new_full_img)  # NO Qt.QueuedConnection!
+
+# Slot updates GUI from worker thread - VIOLATION
+def new_full_img(self, data):
+    self.my_scene.refresh_imgs()  # QGraphicsScene operations
+```
+
+**Fix:** Add `Qt.QueuedConnection` to all worker→UI signal connections.
+
+See `SEGV_ANALYSIS_REPORT.md` for complete analysis.
+
 ---
 
 ## Active Bug: Beam Center Indicator Flicker
@@ -204,9 +224,11 @@ Note: Tests are integration tests requiring a running server.
 | File | Lines | Issues |
 |------|-------|--------|
 | `server/data_n_json.py` | ~350 | `eval()` security, bare except |
+| `client/img_view.py` | 1644 | **SEGV**: Threading violations, beam center bug, typo line 901 |
+| `client/img_view_threads_n_menus.py` | 832 | **SEGV**: Missing Qt.QueuedConnection, unsafe numpy |
+| `client/outputs.py` | 801 | **SEGV**: Threading violations in progress updates |
 | `client/init_firts.py` | ~100 | Global variables, filename typo |
 | `client/exec_utils.py` | ~700 | Silent failures, magic numbers |
-| `client/img_view.py` | 1644 | Beam center bug, complex |
 | `server/multi_node.py` | 1125 | Large, complex workflow logic |
 
 ---
@@ -228,3 +250,11 @@ See `PROXY_MIGRATION_ANALYSIS.md` for full details.
 
 - `client/init_firts.py` → should be `init_first.py`
 - `multi_user/sever_side.py` → should be `server_side.py`
+
+---
+
+## Related Analysis Documents
+
+- `SEGV_ANALYSIS_REPORT.md` - Detailed segmentation fault and threading violation analysis
+- `PROXY_MIGRATION_ANALYSIS.md` - Analysis of putting backend behind reverse proxy
+- `CODE_ANALYSIS_REPORT.md` - General code quality assessment
